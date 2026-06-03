@@ -77,6 +77,35 @@ else:
     nivel = "NO All-Star — stats por debajo del nivel requerido"
 
 print(f"Predicción: {nivel}")
+
+# ── Percentiles vs histórico 1969-2025 ───────────────────────────────────────
+df_hist = pd.read_csv('dataset_final.csv')
+
+STATS_PERCENTIL = ['OPS', 'HR', 'RBI', 'SLG', 'AVG', 'OBP', 'BB_rate', 'K_rate']
+
+percentiles = {}
+for stat in STATS_PERCENTIL:
+    percentiles[stat] = (df_hist[stat] < jugador[stat]).mean() * 100
+
 print()
-print("Stats clave:")
-print(f"  AVG: {jugador['AVG']:.3f}  OBP: {jugador['OBP']:.3f}  SLG: {jugador['SLG']:.3f}  OPS: {jugador['OPS']:.3f}")
+print("Percentiles vs todos los bateadores (1969-2025):")
+for stat, pct in percentiles.items():
+    barra = "█" * int(pct / 10) + "░" * (10 - int(pct / 10))
+    print(f"  {stat:<10} {barra}  {pct:5.1f}%")
+
+# Fortalezas: top 3 stats por percentil (excluyendo K_rate — ponches altos son malos)
+sin_krate = {s: p for s, p in percentiles.items() if s != 'K_rate'}
+fortalezas = sorted(sin_krate, key=sin_krate.get, reverse=True)[:3]
+
+# Áreas de mejora: stats por debajo del percentil 60, más K_rate si está alto
+areas = [s for s, p in sin_krate.items() if p < 60]
+if percentiles['K_rate'] > 70:
+    areas.append('K_rate (ponches altos)')
+
+print()
+if fortalezas:
+    print(f"Fortalezas:       {', '.join(fortalezas)}")
+if areas:
+    print(f"Áreas de mejora:  {', '.join(areas)}")
+else:
+    print("Áreas de mejora:  ninguna destacada — perfil de élite completo")

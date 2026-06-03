@@ -425,7 +425,9 @@ Escalar con scaler.pkl (misma escala que el entrenamiento)
         ↓
 modelo.pkl → probabilidad de ser All-Star
         ↓
-Resultado: "78.3% de probabilidad — MUY PROBABLE All-Star"
+Percentiles vs dataset histórico (1969-2025)
+        ↓
+Resultado: probabilidad, percentiles, fortalezas y áreas de mejora
 ```
 
 ### Cómo correrlo
@@ -471,15 +473,27 @@ python predecir.py
 =============================================
 Jugador: Jugador de ejemplo
 =============================================
-Probabilidad de ser All-Star: 90.8%
+Probabilidad de ser All-Star: 88.0%
 
 Predicción: MUY PROBABLE All-Star — estadísticas de élite
 
-Stats clave:
-  AVG: 0.302  OBP: 0.378  SLG: 0.531  OPS: 0.909
+Percentiles vs todos los bateadores (1969-2025):
+  OPS        █████████░   94.9%
+  HR         █████████░   94.5%
+  RBI        █████████░   94.7%
+  SLG        █████████░   94.3%
+  AVG        █████████░   90.2%
+  OBP        █████████░   90.9%
+  BB_rate    ███████░░░   74.8%
+  K_rate     ██████░░░░   62.5%
+
+Fortalezas:       OPS, RBI, HR
+Áreas de mejora:  ninguna destacada — perfil de élite completo
 ```
 
 ### Cómo interpretar el resultado
+
+**Probabilidad:**
 
 | Probabilidad | Interpretación |
 |---|---|
@@ -487,5 +501,11 @@ Stats clave:
 | 50% – 70% | Probable All-Star — en zona de incertidumbre |
 | 30% – 50% | Poco probable — buen jugador pero no de All-Star |
 | < 30% | No All-Star — stats por debajo del nivel requerido |
+
+**Percentiles:** indican en qué posición está el jugador respecto a todos los bateadores con AB ≥ 100 desde 1969. Un percentil de 94.9% en OPS significa que el jugador tiene mejor OPS que el 94.9% del histórico. `K_rate` es la única stat donde un percentil alto es negativo — significa más ponches.
+
+**Fortalezas:** las 3 stats con percentil más alto (excluyendo K_rate).
+
+**Áreas de mejora:** stats por debajo del percentil 60, más K_rate si supera el percentil 70.
 
 > **Nota sobre el umbral:** el modelo predice "All-Star" cuando la probabilidad es ≥ 50% (umbral por defecto). Bajar el umbral detecta más All-Stars pero aumenta los falsos positivos; subirlo hace la predicción más conservadora y precisa. Para el frontend se recomienda mostrar siempre la probabilidad numérica, no solo la etiqueta sí/no.
