@@ -6,7 +6,8 @@
 3. [Limpieza y preparación de datos](#3-limpieza-y-preparación-de-datos)
 4. [Entrenamiento del modelo](#4-entrenamiento-del-modelo)
 5. [Resultados obtenidos](#5-resultados-obtenidos)
-6. [Cómo usar el modelo para predecir](#6-cómo-usar-el-modelo-para-predecir)
+6. [Guardado del modelo](#6-guardado-del-modelo)
+7. [Cómo usar el modelo para predecir](#7-cómo-usar-el-modelo-para-predecir)
 
 ---
 
@@ -28,7 +29,10 @@
 | `AllstarFull.csv` | Registro de selecciones al All-Star Game (original, no modificado) |
 | `dataset_final.csv` | Dataset limpio y listo para modelar (generado por el proyecto) |
 | `preparar_datos.py` | Script de limpieza, joins y feature engineering |
-| `entrenar_modelos.py` | Script de entrenamiento, evaluación y comparación de modelos |
+| `entrenar_modelos.py` | Script de entrenamiento, evaluación, comparación y guardado del modelo |
+| `predecir.py` | Script para predecir un jugador nuevo con el modelo guardado |
+| `modelo.pkl` | Modelo entrenado serializado (generado por `entrenar_modelos.py`) |
+| `scaler.pkl` | Scaler entrenado serializado (generado por `entrenar_modelos.py`) |
 
 ---
 
@@ -342,61 +346,107 @@ El F1 en test (0.59) es mayor que en validación (0.56), lo que confirma que el 
 
 ---
 
-## 6. Cómo usar el modelo para predecir
+## 6. Guardado del modelo
 
-Para predecir si un jugador nuevo sería All-Star, necesitas sus estadísticas de bateo de esa temporada. El modelo espera exactamente las mismas 25 features, escaladas con el mismo scaler entrenado.
-
-### Ejemplo: predecir un jugador con sus stats
+Al terminar el entrenamiento, `entrenar_modelos.py` guarda dos archivos en disco usando el módulo `pickle` de Python:
 
 ```python
-import pandas as pd
-from sklearn.preprocessing import StandardScaler
+with open('modelo.pkl', 'wb') as f:
+    pickle.dump(mejor_modelo, f)
 
-# Las features deben venir en este orden exacto
-FEATURES = ['G','AB','R','H','2B','3B','HR','RBI','SB','CS','BB','SO',
-            'IBB','HBP','SH','SF','GIDP','AVG','OBP','SLG','OPS','ISO','BB_rate','K_rate']
+with open('scaler.pkl', 'wb') as f:
+    pickle.dump(scaler, f)
+```
 
-# Estadísticas de ejemplo (temporada tipo All-Star)
+| Archivo | Contenido | Para qué sirve |
+|---|---|---|
+| `modelo.pkl` | El modelo de Regresión Logística ya entrenado | Hacer predicciones sin reentrenar |
+| `scaler.pkl` | El StandardScaler con la escala aprendida de train | Escalar las stats de jugadores nuevos igual que durante el entrenamiento |
+
+**Por qué guardar ambos:** el modelo espera recibir los datos en la misma escala que usó durante el entrenamiento. Si solo guardas el modelo pero no el scaler, no puedes escalar correctamente los datos nuevos y las predicciones serán incorrectas.
+
+**Formato `.pkl` (pickle):** es el formato estándar de Python para serializar objetos — convierte cualquier objeto de Python (el modelo, el scaler) en un archivo binario que se puede guardar y volver a cargar más tarde. El modelo solo necesita entrenarse una vez; los `.pkl` se cargan en segundos.
+
+**Cuándo reentrenar:** si se actualizan los datos históricos (nueva temporada) o se cambian los hiperparámetros, hay que correr `entrenar_modelos.py` de nuevo para generar `modelo.pkl` y `scaler.pkl` actualizados.
+
+---
+
+## 7. Cómo usar el modelo para predecir
+
+El flujo completo de predicción está implementado en `predecir.py`. Requiere que `modelo.pkl` y `scaler.pkl` existan (generados por `entrenar_modelos.py`).
+
+### Flujo de una predicción
+
+```
+Stats crudas del jugador (G, AB, H, HR, RBI...)
+        ↓
+Calcular features derivadas (AVG, OBP, SLG, OPS...)
+        ↓
+Escalar con scaler.pkl (misma escala que el entrenamiento)
+        ↓
+modelo.pkl → probabilidad de ser All-Star
+        ↓
+Resultado: "78.3% de probabilidad — MUY PROBABLE All-Star"
+```
+
+### Cómo correrlo
+
+**Paso 1 — Entrenar y guardar el modelo (solo la primera vez):**
+```
+python entrenar_modelos.py
+```
+Genera `modelo.pkl` y `scaler.pkl`.
+
+**Paso 2 — Editar las stats del jugador en `predecir.py`:**
+```python
 jugador = {
-    'G': 155, 'AB': 580, 'R': 95, 'H': 175, '2B': 35, '3B': 4,
-    'HR': 30, 'RBI': 100, 'SB': 10, 'CS': 3, 'BB': 70, 'SO': 120,
-    'IBB': 8, 'HBP': 5, 'SH': 1, 'SF': 6, 'GIDP': 12
+    'nombre': 'Nombre del jugador',
+    'G':    155,   # Juegos jugados
+    'AB':   580,   # At-bats
+    'R':     95,   # Carreras anotadas
+    'H':    175,   # Hits
+    '2B':    35,   # Dobles
+    '3B':     4,   # Triples
+    'HR':    30,   # Jonrones
+    'RBI':  100,   # Carreras impulsadas
+    'SB':    10,   # Bases robadas
+    'CS':     3,   # Atrapado robando
+    'BB':    70,   # Walks
+    'SO':   120,   # Ponches
+    'IBB':    8,   # Bases intencionales
+    'HBP':    5,   # Golpeado por lanzamiento
+    'SH':     1,   # Toque de sacrificio
+    'SF':     6,   # Elevado de sacrificio
+    'GIDP':  12,   # Doble play bateado
 }
+```
 
-# Calcular features derivadas
-AB = jugador['AB']
-H  = jugador['H']
-singles = H - jugador['2B'] - jugador['3B'] - jugador['HR']
+**Paso 3 — Correr la predicción:**
+```
+python predecir.py
+```
 
-jugador['AVG']     = H / AB
-jugador['OBP']     = (H + jugador['BB'] + jugador['HBP']) / (AB + jugador['BB'] + jugador['HBP'] + jugador['SF'])
-jugador['SLG']     = (singles + 2*jugador['2B'] + 3*jugador['3B'] + 4*jugador['HR']) / AB
-jugador['OPS']     = jugador['OBP'] + jugador['SLG']
-jugador['ISO']     = jugador['SLG'] - jugador['AVG']
-jugador['BB_rate'] = jugador['BB'] / (AB + jugador['BB'])
-jugador['K_rate']  = jugador['SO'] / AB
+### Ejemplo de output
 
-# Convertir a DataFrame
-X_nuevo = pd.DataFrame([jugador])[FEATURES]
+```
+=============================================
+Jugador: Jugador de ejemplo
+=============================================
+Probabilidad de ser All-Star: 90.8%
 
-# Escalar con el mismo scaler (debe estar cargado del entrenamiento)
-X_nuevo_s = scaler.transform(X_nuevo)
+Predicción: MUY PROBABLE All-Star — estadísticas de élite
 
-# Predecir
-prediccion  = lr.predict(X_nuevo_s)[0]
-probabilidad = lr.predict_proba(X_nuevo_s)[0][1]
-
-print(f"Predicción: {'ALL-STAR' if prediccion == 1 else 'No All-Star'}")
-print(f"Probabilidad de ser All-Star: {probabilidad:.1%}")
+Stats clave:
+  AVG: 0.302  OBP: 0.378  SLG: 0.531  OPS: 0.909
 ```
 
 ### Cómo interpretar el resultado
 
 | Probabilidad | Interpretación |
 |---|---|
-| > 0.70 | Muy probable All-Star — estadísticas claramente de élite |
-| 0.50 – 0.70 | Probable All-Star — en la zona de incertidumbre |
-| 0.30 – 0.50 | Poco probable — buen jugador pero no de All-Star |
-| < 0.30 | No All-Star — stats por debajo del nivel requerido |
+| > 70% | Muy probable All-Star — estadísticas claramente de élite |
+| 50% – 70% | Probable All-Star — en zona de incertidumbre |
+| 30% – 50% | Poco probable — buen jugador pero no de All-Star |
+| < 30% | No All-Star — stats por debajo del nivel requerido |
 
-> El umbral de decisión es 0.5 por defecto: si la probabilidad es ≥ 0.5, predice All-Star (clase 1). Si es < 0.5, predice No All-Star (clase 0). Este umbral puede ajustarse si se quiere priorizar encontrar más All-Stars (bajar umbral) o tener más precisión (subir umbral).
+> **Nota sobre el umbral:** el modelo predice "All-Star" cuando la probabilidad es ≥ 50% (umbral por defecto). Bajar el umbral detecta más All-Stars pero aumenta los falsos positivos; subirlo hace la predicción más conservadora y precisa. Para el frontend se recomienda mostrar siempre la probabilidad numérica, no solo la etiqueta sí/no.
