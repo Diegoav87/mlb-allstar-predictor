@@ -1,4 +1,5 @@
 import pandas as pd
+import pickle
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
@@ -75,3 +76,13 @@ print("=" * 55)
 print(f"MEJOR MODELO EN TEST: {mejor_nombre}")
 print("=" * 55)
 evaluar(mejor_nombre, mejor_modelo, X_test_s, y_test)
+
+# ── 9. Guardar modelo y scaler ─────────────────────────────────────────────────
+with open('modelo.pkl', 'wb') as f:
+    pickle.dump(mejor_modelo, f)
+
+with open('scaler.pkl', 'wb') as f:
+    pickle.dump(scaler, f)
+
+print("Modelo guardado: modelo.pkl")
+print("Scaler guardado: scaler.pkl")
