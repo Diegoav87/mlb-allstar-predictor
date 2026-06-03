@@ -30,11 +30,11 @@ X_val_s   = scaler.transform(X_val)
 X_test_s  = scaler.transform(X_test)
 
 # ── 4. Regresión Logística ─────────────────────────────────────────────────────
-lr = LogisticRegression(class_weight='balanced', max_iter=1000, random_state=42)
+lr = LogisticRegression(C=0.01, class_weight='balanced', max_iter=1000, random_state=42)
 lr.fit(X_train_s, y_train)
 
 # ── 5. Random Forest ───────────────────────────────────────────────────────────
-rf = RandomForestClassifier(n_estimators=200, class_weight='balanced', random_state=42, n_jobs=-1)
+rf = RandomForestClassifier(n_estimators=200, max_depth=10, min_samples_leaf=2, class_weight='balanced', random_state=42, n_jobs=-1)
 rf.fit(X_train_s, y_train)
 
 # ── 6. Evaluación en validación ────────────────────────────────────────────────

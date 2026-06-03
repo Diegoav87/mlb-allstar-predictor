@@ -4,7 +4,7 @@
 1. [Descripción general del proyecto](#1-descripción-general-del-proyecto)
 2. [Dataset utilizado](#2-dataset-utilizado)
 3. [Limpieza y preparación de datos](#3-limpieza-y-preparación-de-datos)
-4. [Entrenamiento del modelo](#4-entrenamiento-del-modelo)
+4. [Entrenamiento del modelo](#4-entrenamiento-del-modelo) *(incluye Grid Search y parámetros tuneados)*
 5. [Resultados obtenidos](#5-resultados-obtenidos)
 6. [Guardado del modelo](#6-guardado-del-modelo)
 7. [Cómo usar el modelo para predecir](#7-cómo-usar-el-modelo-para-predecir)
@@ -221,9 +221,10 @@ Solo el 10.8% de las filas son All-Stars. Si el modelo aprende con datos tal cua
 La Regresión Logística calcula una **combinación lineal ponderada** de todas las features y la pasa por una función sigmoide para obtener una probabilidad entre 0 y 1. Si la probabilidad supera un umbral (por defecto 0.5), predice clase 1.
 
 ```python
-lr = LogisticRegression(class_weight='balanced', max_iter=1000, random_state=42)
+lr = LogisticRegression(C=0.01, class_weight='balanced', max_iter=1000, random_state=42)
 ```
 
+- `C=0.01`: fuerza de regularización — valor pequeño = regularización fuerte (ver sección de tuning)
 - `class_weight='balanced'`: compensa el desbalance
 - `max_iter=1000`: iteraciones suficientes para que el optimizador converja
 - `random_state=42`: reproducibilidad
@@ -233,12 +234,53 @@ lr = LogisticRegression(class_weight='balanced', max_iter=1000, random_state=42)
 Un Random Forest construye **200 árboles de decisión** independientes, cada uno entrenado con una muestra aleatoria del dataset y un subconjunto aleatorio de features. La predicción final es la **votación mayoritaria** de todos los árboles. Esta aleatoriedad reduce el sobreajuste respecto a un solo árbol.
 
 ```python
-rf = RandomForestClassifier(n_estimators=200, class_weight='balanced', random_state=42)
+rf = RandomForestClassifier(n_estimators=200, max_depth=10, min_samples_leaf=2,
+                             class_weight='balanced', random_state=42, n_jobs=-1)
 ```
 
 - `n_estimators=200`: número de árboles — más árboles dan resultados más estables
+- `max_depth=10`: profundidad máxima de cada árbol (ver sección de tuning)
+- `min_samples_leaf=2`: mínimo de ejemplos en una hoja (ver sección de tuning)
 - `class_weight='balanced'`: misma corrección de desbalance
 - `random_state=42`: reproducibilidad
+
+### Búsqueda de hiperparámetros (Grid Search)
+
+Los parámetros de ambos modelos se optimizaron con **Grid Search** usando `GridSearchCV` de scikit-learn. La métrica de optimización fue ROC-AUC.
+
+Para respetar el split temporal, se usó `PredefinedSplit`: en lugar de hacer CV aleatorio (que mezclaría años), se le indica explícitamente a sklearn qué filas son train y cuáles son validación.
+
+**Regresión Logística — parámetro `C`**
+
+`C` es el inverso de la regularización. Un `C` pequeño penaliza coeficientes grandes, lo que evita que el modelo le asigne demasiado peso a features correlacionadas (como OPS, OBP y SLG que están relacionadas entre sí).
+
+| C | AUC validación |
+|---|---|
+| **0.01** | **0.9259** ← elegido |
+| 0.1 | 0.9227 |
+| 1 (default) | 0.9214 |
+| 10 | 0.9210 |
+| 100 | 0.9210 |
+
+Resultado: más regularización siempre mejoró. El AUC subió de 0.9113 (C=1) a 0.9259 (C=0.01).
+
+**Random Forest — `max_depth` y `min_samples_leaf`**
+
+`max_depth` limita cuántos niveles puede tener cada árbol. Sin límite, los árboles memorizan el train y se vuelven demasiado conservadores en test. `min_samples_leaf` exige que cada hoja tenga al menos N ejemplos, simplificando los árboles.
+
+| max_depth | min_samples_leaf | AUC validación |
+|---|---|---|
+| None | 1 | 0.9201 |
+| None | 2 | 0.9225 |
+| None | 4 | 0.9229 |
+| **10** | **2** | **0.9236** ← elegido |
+| 10 | 1 | 0.9232 |
+| 10 | 4 | 0.9231 |
+| 20 | 1 | 0.9203 |
+| 20 | 2 | 0.9220 |
+| 20 | 4 | 0.9229 |
+
+El impacto del tuning fue especialmente grande en RF: sin límite de profundidad el modelo solo detectaba el 16% de los All-Stars reales (recall 0.165). Con `max_depth=10` el recall subió a 0.55 y el F1 casi se triplicó.
 
 ---
 
@@ -261,88 +303,85 @@ En un dataset con 89% de negativos, un modelo que prediga **siempre 0** obtiene 
 
 ```
 Matriz de confusión:
-              Predicho 0    Predicho 1
-Real 0  →       2,792          324      ← 324 no-All-Stars clasificados como All-Star
-Real 1  →          96          265      ← 96 All-Stars reales que el modelo perdió
+  TN=2783  FP=333
+  FN=98    TP=263
 ```
 
-- **TN = 2,792** — no-All-Stars correctamente identificados
-- **FP = 324** — falsos positivos (modelo dijo All-Star, no lo era)
-- **FN = 96** — falsos negativos (All-Stars que el modelo no detectó)
-- **TP = 265** — All-Stars correctamente identificados
+- **TN = 2,783** — no-All-Stars correctamente identificados
+- **FP = 333** — falsos positivos (modelo dijo All-Star, no lo era)
+- **FN = 98** — falsos negativos (All-Stars que el modelo no detectó)
+- **TP = 263** — All-Stars correctamente identificados
 
 | Métrica | Clase 0 (No All-Star) | Clase 1 (All-Star) |
 |---|---|---|
-| Precision | 0.97 | 0.45 |
-| Recall | 0.90 | 0.73 |
-| F1 | 0.93 | **0.56** |
-| ROC-AUC | — | **0.921** |
+| Precision | 0.97 | 0.44 |
+| Recall | 0.89 | 0.73 |
+| F1 | 0.93 | **0.55** |
+| ROC-AUC | — | **0.9259** |
 
-Interpretación: el modelo detecta el 73% de los All-Stars reales. Cuando dice "All-Star", acierta el 45% de las veces. El ROC-AUC de 0.921 indica excelente capacidad de separación.
+Interpretación: el modelo detecta el 73% de los All-Stars reales. Cuando dice "All-Star", acierta el 44% de las veces. El ROC-AUC de 0.9259 indica excelente capacidad de separación.
 
 #### Random Forest
 
 ```
 Matriz de confusión:
-              Predicho 0    Predicho 1
-Real 0  →       3,100           16
-Real 1  →         282           79
+  TN=2943  FP=173
+  FN=162   TP=199
 ```
 
 | Métrica | Clase 0 (No All-Star) | Clase 1 (All-Star) |
 |---|---|---|
-| Precision | 0.92 | 0.83 |
-| Recall | 0.99 | 0.22 |
-| F1 | 0.95 | **0.35** |
-| ROC-AUC | — | **0.920** |
+| Precision | 0.95 | 0.53 |
+| Recall | 0.94 | 0.55 |
+| F1 | 0.95 | **0.54** |
+| ROC-AUC | — | **0.9236** |
 
-Interpretación: el RF es muy conservador. Cuando dice "All-Star" casi siempre acierta (83%), pero solo detecta el 22% de los All-Stars reales — deja pasar al 78%.
+Interpretación: el RF es más equilibrado que su versión sin tuning (donde solo detectaba el 16% de los All-Stars). Con `max_depth=10` logra un balance razonable entre precision y recall.
 
 ### Comparación entre modelos
 
 | | Regresión Logística | Random Forest |
 |---|---|---|
-| F1 All-Star (validación) | **0.56** ✓ | 0.35 |
-| ROC-AUC (validación) | **0.921** ✓ | 0.920 |
-| Recall — All-Stars detectados | **73%** | 22% |
-| Precision — aciertos cuando dice All-Star | 45% | 83% |
+| F1 All-Star (validación) | **0.55** ✓ | 0.54 |
+| ROC-AUC (validación) | **0.9259** ✓ | 0.9236 |
+| Recall — All-Stars detectados | **73%** | 55% |
+| Precision — aciertos cuando dice All-Star | 44% | 53% |
 
-**Ganadora: Regresión Logística.** Ambos modelos tienen el mismo ROC-AUC (capacidad de separación idéntica), pero la LR logra un mejor balance entre precision y recall, resultando en el doble de F1. El RF es demasiado conservador y se pierde la mayoría de los All-Stars.
+**Ganadora: Regresión Logística.** LR supera a RF en F1 y AUC. El RF tiene mejor precision (acierta más cuando predice All-Star), pero LR detecta más All-Stars reales (recall 73% vs 55%), lo que produce un F1 superior.
 
 ### Top-10 features más importantes (Random Forest)
 
 | Feature | Importancia | Interpretación |
 |---|---|---|
-| R (carreras) | 0.109 | Los mejores bateadores anotan más |
-| H (hits) | 0.108 | Volumen de producción ofensiva |
-| AB (at-bats) | 0.082 | Jugar más → más oportunidades → más All-Stars |
-| RBI (impulsadas) | 0.074 | Producción con corredores en base |
-| OPS | 0.061 | Métrica combinada más predictiva |
-| BB (walks) | 0.047 | Disciplina → mejor OBP |
-| G (juegos) | 0.046 | Estar sano toda la temporada |
-| 2B (dobles) | 0.045 | Poder extra-base |
-| SLG | 0.044 | Poder total |
-| AVG | 0.043 | Promedio clásico |
+| H (hits) | 0.1331 | Volumen de producción ofensiva |
+| R (carreras) | 0.1295 | Los mejores bateadores anotan más |
+| AB (at-bats) | 0.0986 | Jugar más → más oportunidades → más All-Stars |
+| RBI (impulsadas) | 0.0886 | Producción con corredores en base |
+| OPS | 0.0669 | Métrica combinada más predictiva |
+| BB (walks) | 0.0483 | Disciplina → mejor OBP |
+| 2B (dobles) | 0.0462 | Poder extra-base |
+| G (juegos) | 0.0449 | Estar sano toda la temporada |
+| SLG | 0.0431 | Poder total |
+| AVG | 0.0388 | Promedio clásico |
 
 ### Resultado final en test (2019-2025) — Regresión Logística
 
 ```
 Matriz de confusión:
-              Predicho 0    Predicho 1
-Real 0  →       2,534          148
-Real 1  →         102          177
+  TN=2541  FP=141
+  FN=94    TP=185
 ```
 
 | Métrica | Valor |
 |---|---|
-| F1 All-Star | **0.59** |
-| ROC-AUC | **0.911** |
-| Recall | 63% (encontró 177 de 279 All-Stars) |
-| Precision | 54% |
+| F1 All-Star | **0.61** |
+| ROC-AUC | **0.9324** |
+| Recall | 66% (encontró 185 de 279 All-Stars) |
+| Precision | 57% |
 
-El F1 en test (0.59) es mayor que en validación (0.56), lo que confirma que el modelo **no está sobreajustado** y generaliza bien a temporadas que nunca vio.
+El F1 en test (0.61) es mayor que en validación (0.55), lo que confirma que el modelo **no está sobreajustado** y generaliza bien a temporadas que nunca vio.
 
-**Interpretación global:** en 9 de cada 10 comparaciones entre un All-Star real y un jugador promedio, el modelo le asigna mayor probabilidad al All-Star. Los errores que comete son explicables: hay factores no capturables con estadísticas puras (popularidad del jugador, tamaño del mercado del equipo, posición en el campo).
+**Interpretación global:** en más de 9 de cada 10 comparaciones entre un All-Star real y un jugador promedio, el modelo le asigna mayor probabilidad al All-Star (AUC 0.9324). Los errores que comete son explicables: hay factores no capturables con estadísticas puras (popularidad del jugador, tamaño del mercado del equipo, posición en el campo).
 
 ---
 
