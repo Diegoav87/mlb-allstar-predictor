@@ -3,7 +3,7 @@ import pickle
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
+from sklearn.metrics import confusion_matrix, roc_auc_score, f1_score, precision_score, recall_score
 
 df = pd.read_csv("dataset_final.csv")
 
@@ -63,17 +63,20 @@ rf.fit(X_train_s, y_train)
 def evaluar(nombre, modelo, X, y):
     y_pred = modelo.predict(X)
     y_prob = modelo.predict_proba(X)[:, 1]
-    auc    = roc_auc_score(y, y_prob)
-    f1     = float(classification_report(y, y_pred, output_dict=True)["1"]["f1-score"])
+
+    auc       = roc_auc_score(y, y_prob)
+    f1        = f1_score(y, y_pred)
+    precision = precision_score(y, y_pred)
+    recall    = recall_score(y, y_pred)
+    cm        = confusion_matrix(y, y_pred)
+    tp        = cm[1, 1]
+    total_pos = cm[1, 0] + cm[1, 1]   # FN + TP = todos los All-Stars reales
 
     print(f"=== {nombre} ===")
-    print("Matriz de confusión:")
-    cm = confusion_matrix(y, y_pred)
-    print(f"  TN={cm[0,0]}  FP={cm[0,1]}")
-    print(f"  FN={cm[1,0]}  TP={cm[1,1]}")
-    print()
-    print(classification_report(y, y_pred, target_names=["No All-Star", "All-Star"]))
-    print(f"ROC-AUC: {auc:.4f}")
+    print(f"  All-Stars detectados:     {tp} de {total_pos}  →  {recall:.0%} (recall)")
+    print(f"  Precisión al predecir:    {precision:.0%} de acierto cuando dice All-Star (precision)")
+    print(f"  Balance general (F1):     {f1:.2f}")
+    print(f"  Capacidad de separación:  ROC-AUC = {auc:.4f}")
     print()
     return f1, auc
 
